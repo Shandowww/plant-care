@@ -7,7 +7,7 @@ RUN npm ci
 COPY app/frontend/ ./
 RUN npm run build
 
-FROM python:3.14-alpine3.22 AS backend-build
+FROM python:3.14-slim-trixie AS backend-build
 RUN python -m venv /opt/venv
 ENV PATH="/opt/venv/bin:$PATH"
 WORKDIR /build
@@ -16,11 +16,14 @@ COPY app/backend/ ./app/backend/
 RUN pip install --no-cache-dir --upgrade pip==26.2.1 && \
     pip install --no-cache-dir .
 
-FROM python:3.14-alpine3.22
+FROM python:3.14-slim-trixie
 ARG BUILD_ARCH
 ARG BUILD_VERSION=0.13.4
 
-RUN apk upgrade --no-cache && apk add --no-cache jq nginx supervisor tzdata
+RUN apt-get update \
+    && apt-get upgrade -y \
+    && apt-get install -y --no-install-recommends jq nginx supervisor tzdata \
+    && rm -rf /var/lib/apt/lists/*
 COPY --from=backend-build /opt/venv /opt/venv
 # Installers and their vendored libraries are build tools, not runtime dependencies.
 RUN rm -rf /usr/local/lib/python3.14/site-packages/pip* \
@@ -32,17 +35,7 @@ COPY app/backend /app/app/backend
 COPY app/migrations /app/app/migrations
 COPY alembic.ini pyproject.toml /app/
 COPY rootfs /
-RUN chmod +x /run-plantcare.sh && \
-    mkdir -p \
-      /run/nginx \
-      /data \
-      /var/lib/nginx/logs \
-      /var/lib/nginx/tmp/client_body \
-      /var/lib/nginx/tmp/proxy \
-      /var/lib/nginx/tmp/fastcgi \
-      /var/lib/nginx/tmp/uwsgi \
-      /var/lib/nginx/tmp/scgi && \
-    chown -R nginx:nginx /var/lib/nginx
+RUN chmod +x /run-plantcare.sh && mkdir -p /data
 
 LABEL \
   io.hass.name="Plant Care Dashboard" \
