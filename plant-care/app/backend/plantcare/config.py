@@ -17,6 +17,7 @@ class Settings(BaseSettings):
     )
     auth_mode: Literal["enabled", "disabled"] = "enabled"
     data_dir: Path = Path("/data")
+    mcp_policy_file: Path | None = None
     database_url: str | None = None
     static_dir: Path = Path("/app/frontend")
     log_level: str = "info"

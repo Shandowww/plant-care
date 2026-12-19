@@ -1,4 +1,7 @@
 configuration:
+  mcp_enabled:
+    name: Read-only ChatGPT access
+    description: Requires a separately provisioned OAuth policy in /data/secrets/chatgpt-policy.json. Only explicitly granted plant aliases can be queried. Keep Home Assistant and the dashboard private.
   log_level:
     name: Log level
     description: Controls application log detail. Secrets and photo content are always excluded.

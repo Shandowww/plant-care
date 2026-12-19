@@ -10,7 +10,11 @@ PLANTCARE_DOCTOR_PROVIDER="auto"
 PLANTCARE_GEMINI_API_KEY=""
 PLANTCARE_GEMINI_MODEL="gemini-3.6-flash"
 PLANTCARE_DOCTOR_CLOUDFLARE_FALLBACK="false"
+unset PLANTCARE_MCP_POLICY_FILE
 if [ -r /data/options.json ]; then
+  if jq -e '.mcp_enabled == true' /data/options.json >/dev/null; then
+    export PLANTCARE_MCP_POLICY_FILE=/data/secrets/chatgpt-policy.json
+  fi
   PLANTCARE_LOG_LEVEL="$(jq -r '.log_level // "info"' /data/options.json)"
   PLANTCARE_STALE_SENSOR_HOURS="$(jq -r '.stale_sensor_hours // 72' /data/options.json)"
   PLANTCARE_HOME_ASSISTANT_NOTIFICATIONS="$(jq -r '.home_assistant_notifications // true' /data/options.json)"

@@ -27,6 +27,7 @@ watchdog: http://[HOST]:8099/api/v1/health
 backup: hot
 stage: experimental
 options:
+  mcp_enabled: false
   doctor_provider: auto
   gemini_api_key: ""
   gemini_model: gemini-3.6-flash
@@ -37,6 +38,7 @@ options:
   cloudflare_account_id: ""
   cloudflare_api_token: ""
 schema:
+  mcp_enabled: bool
   doctor_provider: list(auto|gemini|cloudflare)
   gemini_api_key: password
   gemini_model: str
