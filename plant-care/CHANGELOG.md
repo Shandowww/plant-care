@@ -1,5 +1,10 @@
 # Changelog
 
+## 0.14.1
+
+- Allow explicitly approved read-only ChatGPT plant permissions for up to a year.
+  Existing grants keep their original expiry. Access stays off by default.
+
 ## 0.14.0
 
 - Add optional read-only ChatGPT access to plant status and recent sensor readings.

@@ -18,7 +18,7 @@ RUN pip install --no-cache-dir --upgrade pip==26.2.1 && \
 
 FROM python:3.14-slim-trixie
 ARG BUILD_ARCH
-ARG BUILD_VERSION=0.14.0
+ARG BUILD_VERSION=0.14.1
 
 RUN apt-get update \
     && apt-get upgrade -y \

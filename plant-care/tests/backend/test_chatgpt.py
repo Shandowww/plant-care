@@ -1,18 +1,32 @@
 import json
 import sqlite3
 import time
+from datetime import UTC, datetime
 from pathlib import Path
 
 import jwt
 from cryptography.hazmat.primitives import serialization
 from cryptography.hazmat.primitives.asymmetric.rsa import generate_private_key
 from fastapi.testclient import TestClient
+from plantcare.chatgpt import Grant
 from plantcare.config import Settings
 from plantcare.main import create_app
 
 ORIGIN = "https://plants.test"
 ISSUER = "https://identity.test/"
 RESOURCE = ORIGIN + "/mcp"
+
+
+def test_annual_plant_permissions_are_explicit_and_bounded() -> None:
+    for start, end in [((2027, 3, 1), (2028, 3, 1)), ((2028, 2, 29), (2029, 2, 28))]:
+        issued = int(datetime(*start, tzinfo=UTC).timestamp())
+        deadline = int(datetime(*end, tzinfo=UTC).timestamp())
+        grant = Grant(issued_after=issued, expires=deadline, plants={"fern": "one"})
+        assert not grant.valid_duration()
+        grant.annual = True
+        assert grant.valid_duration()
+        grant.expires += 1
+        assert not grant.valid_duration()
 
 
 def test_mcp_disabled_by_default(tmp_path: Path) -> None:
@@ -127,6 +141,11 @@ def test_independent_plant_authorization_and_revocation(tmp_path: Path) -> None:
             assert call(token).status_code == 401
         assert call(sign(scope="budgit:read")).status_code == 403
         token = sign()
+        grants["alice"]["expires"] = now - 5 + 365 * 86400
+        path.write_text(json.dumps(policy))
+        assert call(token).status_code == 401
+        grants["alice"]["annual"] = True
+        path.write_text(json.dumps(policy))
         result = call(token)
         assert result.status_code == 200
         assert result.headers["cache-control"] == "no-store"
