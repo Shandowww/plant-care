@@ -348,3 +348,10 @@ Phone alerts use the same plant link and a stable tag; recovery requests clearin
 on the original devices. iOS/Android restrictions may delay clearing, and the
 plant deep link still needs verification on a real device via your HA connection.
 No additional credentials are required. See the [Companion notification guide](https://companion.home-assistant.io/docs/notifications/notifications-basic/).
+
+## Optional read-only ChatGPT access
+
+Leave this switch off unless an administrator has prepared a separate OAuth client,
+a private plant allowlist in `/data/secrets/chatgpt-policy.json` and a restricted HTTPS
+gateway. Never expose the Home Assistant or LAN dashboard ports. See the
+[configuration and revocation guide](https://github.com/Shandowww/plant-care/blob/main/docs/chatgpt-mcp.md).

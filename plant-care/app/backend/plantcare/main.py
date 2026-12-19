@@ -1,6 +1,6 @@
 import asyncio
 from collections.abc import AsyncIterator
-from contextlib import asynccontextmanager
+from contextlib import AsyncExitStack, asynccontextmanager
 from datetime import UTC, datetime, timedelta
 from pathlib import Path
 from typing import Annotated
@@ -24,6 +24,7 @@ from sqlalchemy import case, func, select
 from sqlalchemy.exc import OperationalError
 from sqlalchemy.ext.asyncio import AsyncSession
 from sqlalchemy.orm import selectinload
+from starlette.routing import Route
 
 from . import __version__
 from .auth import AuthService, Identity, ensure_ingress
@@ -127,6 +128,16 @@ def create_app(
     app_settings.data_dir.mkdir(parents=True, exist_ok=True)
     database = Database(app_settings)
     auth = AuthService(app_settings)
+    mcp = None
+    if app_settings.mcp_policy_file:
+        from .chatgpt import PlantMcp
+
+        try:
+            mcp = PlantMcp(app_settings.mcp_policy_file, database)
+        except (OSError, ValueError, TypeError):
+            # Policy validation errors may include the raw input. Keep the dashboard
+            # available and the connector disabled without logging that content.
+            logger.warning("chatgpt_disabled_invalid_policy")
     home_assistant = home_assistant_client or HomeAssistantClient(app_settings.supervisor_token)
     notification_sink = home_assistant_notifier
     if notification_sink is None and isinstance(home_assistant, HomeAssistantClient):
@@ -248,7 +259,10 @@ def create_app(
         if not app_settings.simulator_enabled and app_settings.supervisor_token:
             sync_task = asyncio.create_task(sync_loop(), name="home-assistant-sync")
         try:
-            yield
+            async with AsyncExitStack() as stack:
+                if mcp:
+                    await stack.enter_async_context(mcp.manager.run())
+                yield
         finally:
             if sync_task is not None:
                 sync_task.cancel()
@@ -265,6 +279,13 @@ def create_app(
         redoc_url=None,
         lifespan=lifespan,
     )
+    if mcp:
+        application.router.routes.extend(
+            [
+                Route("/mcp", endpoint=mcp, methods=["POST"]),
+                Route("/.well-known/oauth-protected-resource/mcp", endpoint=mcp, methods=["GET"]),
+            ]
+        )
     application.state.database = database
     application.state.auth = auth
     application.state.settings = app_settings
@@ -1511,7 +1532,7 @@ def create_app(
 
     @application.get("/{path:path}", include_in_schema=False)
     async def spa(path: str) -> FileResponse:
-        if path.startswith("api/"):
+        if path.startswith("api/") or path in {"mcp", ".well-known/oauth-protected-resource/mcp"}:
             raise HTTPException(status_code=status.HTTP_404_NOT_FOUND, detail="Not found")
         index = static_dir / "index.html"
         if not index.is_file():
