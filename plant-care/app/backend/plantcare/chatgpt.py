@@ -3,6 +3,7 @@
 import asyncio
 import hashlib
 import time
+from calendar import monthrange
 from collections.abc import AsyncIterator
 from contextlib import asynccontextmanager
 from datetime import UTC, datetime
@@ -18,7 +19,7 @@ from mcp.server.auth.settings import AuthSettings
 from mcp.server.fastmcp import FastMCP
 from mcp.server.transport_security import TransportSecuritySettings
 from mcp.types import ToolAnnotations
-from pydantic import AnyHttpUrl, BaseModel, ConfigDict, Field
+from pydantic import AnyHttpUrl, BaseModel, ConfigDict, Field, StrictBool
 from sqlalchemy import select
 from sqlalchemy.exc import SQLAlchemyError
 from sqlalchemy.ext.asyncio import AsyncSession
@@ -37,7 +38,21 @@ class Grant(BaseModel):
     model_config = ConfigDict(extra="forbid")
     issued_after: int
     expires: int
+    annual: StrictBool = False
     plants: dict[Alias, str] = Field(min_length=1, max_length=100)
+
+    def valid_duration(self) -> bool:
+        # A previously invalid long policy must not become active on upgrade.
+        if not self.annual:
+            return 0 < self.expires - self.issued_after <= 30 * 86400
+        try:
+            start = datetime.fromtimestamp(self.issued_after, UTC)
+            year = start.year + 1
+            last_day = monthrange(year, start.month)[1]
+            deadline = start.replace(year=year, day=min(start.day, last_day))
+            return self.issued_after < self.expires <= deadline.timestamp()
+        except (ValueError, OSError, OverflowError):
+            return False
 
 
 class Policy(BaseModel):
@@ -91,7 +106,7 @@ class PlantAccess:
         grant = current.grants.get(subject)
         if not grant or not grant.issued_after <= issued <= time.time() < grant.expires:
             return None
-        if grant.expires - grant.issued_after > 30 * 86400:
+        if not grant.valid_duration():
             return None
         return grant
 
