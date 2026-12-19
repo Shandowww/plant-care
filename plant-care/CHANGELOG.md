@@ -1,5 +1,12 @@
 # Changelog
 
+## 0.14.0
+
+- Add optional read-only ChatGPT access to plant status and recent sensor readings.
+- Require a separate OAuth policy with expiring plant permissions for each user.
+  Access defaults to off and stays off if the policy cannot be loaded.
+- Keep the dashboard and Home Assistant private. See the add-on guide before enabling access.
+
 ## 0.13.4
 
 - Send care notifications even when the Supervisor cannot provide the plant link.
