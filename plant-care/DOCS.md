@@ -355,3 +355,9 @@ Leave this switch off unless an administrator has prepared a separate OAuth clie
 a private plant allowlist in `/data/secrets/chatgpt-policy.json` and a restricted HTTPS
 gateway. Never expose the Home Assistant or LAN dashboard ports. See the
 [configuration and revocation guide](https://github.com/Shandowww/plant-care/blob/main/docs/chatgpt-mcp.md).
+
+After the administrator links your Home Assistant and Google accounts, open
+**PlantCare → Settings → ChatGPT** inside Home Assistant. Select plants and
+save, then connect PlantCare from ChatGPT using the listed Google account.
+The shared LAN login cannot change access. Use **Revoke access** to stop new
+plant queries immediately. Previously returned information remains in ChatGPT.

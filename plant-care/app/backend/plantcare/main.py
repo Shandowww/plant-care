@@ -98,6 +98,8 @@ from .schemas import (
     ReadingListResponse,
     ReadingSummary,
     SessionResponse,
+    SharingStatus,
+    SharingUpdate,
 )
 from .simulator import seed_simulator
 from .sync import HomeAssistantStateSource, NotificationEvent, SyncResult, sync_mapped_readings
@@ -304,6 +306,40 @@ def create_app(
         return identity
 
     CurrentIdentity = Annotated[Identity, Depends(get_identity)]
+
+    @application.get("/api/v1/chatgpt/sharing")
+    async def chatgpt_sharing(
+        request: Request, response: Response, identity: CurrentIdentity, session: Session
+    ) -> SharingStatus:
+        response.headers["Cache-Control"] = "private, no-store"
+        user_id = request.headers.get("x-remote-user-id")
+        if identity.surface != "ingress" or not user_id:
+            return SharingStatus(state="ingress_required")
+        if not mcp:
+            return SharingStatus(state="setup" if app_settings.mcp_policy_file else "disabled")
+        return await mcp.access.sharing(user_id, session)
+
+    @application.post("/api/v1/chatgpt/sharing")
+    async def update_chatgpt_sharing(
+        payload: SharingUpdate,
+        request: Request,
+        response: Response,
+        identity: CurrentIdentity,
+        session: Session,
+    ) -> SharingStatus:
+        response.headers["Cache-Control"] = "private, no-store"
+        user_id = request.headers.get("x-remote-user-id")
+        if identity.surface != "ingress" or not user_id or not mcp:
+            raise HTTPException(403, "Sharing unavailable")
+        from .chatgpt import SharingConflict
+
+        try:
+            result = await mcp.access.sharing(user_id, session, payload)
+        except SharingConflict:
+            raise HTTPException(409, "Sharing changed. Refresh and try again.") from None
+        if not result.revision:
+            raise HTTPException(409, "Sharing unavailable. Refresh and try again.")
+        return result
 
     @application.get("/api/v1/notifications/preferences")
     async def notification_preferences(

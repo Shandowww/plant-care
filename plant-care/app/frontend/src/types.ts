@@ -221,3 +221,12 @@ export interface DoctorCarePlan {
   expected_improvement: string;
   reassess: string;
 }
+
+export interface ChatGPTSharing {
+  state: "ingress_required" | "disabled" | "setup" | "expired" | "ready" | "sharing";
+  account: string | null;
+  expires: string | null;
+  last_access: string | null;
+  revision: string | null;
+  plants: { alias: string; name: string; shared: boolean }[];
+}

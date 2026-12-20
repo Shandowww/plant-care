@@ -28,6 +28,10 @@ A query reads the existing plant database. This feature does not encrypt the exi
     "verified-issuer-subject": {
       "issued_after": 1700000000,
       "expires": 1700086400,
+      "dashboard": {
+        "ha_user_id": "0123456789abcdef0123456789abcdef",
+        "google_account": "garden@example.org"
+      },
       "plants": { "fern": "local-plant-id" }
     }
   }
@@ -36,6 +40,33 @@ A query reads the existing plant database. This feature does not encrypt the exi
 
 4. For the Home Assistant add-on use /data/secrets/chatgpt-policy.json and turn on **Read-only ChatGPT access** in add-on configuration, then restart. For a standalone process set `PLANTCARE_MCP_POLICY_FILE` to the file path. Missing or malformed policy at startup keeps MCP disabled. Check the local log for `chatgpt_disabled_invalid_policy`. Never put tokens, private keys or passwords in this file.
 5. At an approved HTTPS gateway, allow only POST /mcp and GET /.well-known/oauth-protected-resource/mcp. Require the exact host and forward it unchanged over a protected tunnel or local connection. Reject query strings, cookies, forwarded identity headers and all other paths. Disable caching and sensitive logging. Limit bodies to 16 KiB and apply edge rate limits. The app limits verified subjects to 60 requests per minute. **Never forward LAN port 8098, Supervisor ingress 8099 or the Home Assistant UI to the public internet.**
+
+## Personal controls in PlantCare
+
+Before installing a generated policy, add the `dashboard` block above to each
+participating subject. Match the issuer's verified Google subject to the correct
+Home Assistant user ID (32 lowercase hex characters). Verify the account label
+independently. It is for display only and is never accepted as a credential.
+A masked label such as `g***@example.org` is supported. Use exactly one grant
+per Home Assistant user. Duplicate bindings disable the policy.
+
+Open **PlantCare → Settings → ChatGPT** through Home Assistant. The Supervisor
+provides [the authenticated user ID](https://github.com/home-assistant/supervisor/blob/main/supervisor/api/ingress.py).
+A shared LAN session cannot manage these permissions. Only active plants on
+the administrator's list are offered. Each linked user starts with no plants
+shared. Choose plants, save, then connect from ChatGPT and approve Google sign-in.
+The expiry shown is for the local plant permission. Last request comes from
+the local tool audit log and does not establish whether the OAuth session is
+still valid.
+
+Existing grants without a dashboard binding remain operator-managed. Once
+a selection is saved, removing the binding or changing the grant won't expand
+that selection. Changed grants need a new selection. **Revoke access** clears
+the selection, blocking requests even with existing tokens. This does not
+disconnect the Google account or delete previous responses. To end the OAuth
+connection as well, disconnect the app in ChatGPT and revoke it at the issuer.
+Selections and revocations are stored locally in the existing settings table.
+Review permissions after restoring any backup.
 
 ## Verification and revocation
 

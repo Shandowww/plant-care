@@ -1,4 +1,4 @@
-import type { ActionHistoryResponse, ActionResponse, CareAction, HealthResponse, HomeAssistantEntityResponse, Plant, PlantCreate, PlantDoctorDecision, PlantDoctorHistoryResponse, PlantDoctorOutcome, PlantDoctorResponse, PlantDoctorUsageResponse, PlantDoctorVisit, PlantEntityMapping, PlantResponse } from "./types";
+import type { ChatGPTSharing, ActionHistoryResponse, ActionResponse, CareAction, HealthResponse, HomeAssistantEntityResponse, Plant, PlantCreate, PlantDoctorDecision, PlantDoctorHistoryResponse, PlantDoctorOutcome, PlantDoctorResponse, PlantDoctorUsageResponse, PlantDoctorVisit, PlantEntityMapping, PlantResponse } from "./types";
 
 export class ApiError extends Error {
   constructor(public status: number, message: string) {
@@ -258,4 +258,14 @@ export async function getHealth(): Promise<HealthResponse> {
   const response = await fetch(ingressRelative("/api/v1/health"), { headers: { Accept: "application/json" } });
   if (!response.ok) throw new ApiError(response.status, "Diagnostics are unavailable.");
   return (await response.json()) as HealthResponse;
+}
+
+export async function getSharing(): Promise<ChatGPTSharing> {
+  const response = await fetch(ingressRelative("/api/v1/chatgpt/sharing"), { cache: "no-store" });
+  if (!response.ok) throw new ApiError(response.status, "Could not check sharing.");
+  return response.json();
+}
+
+export function saveSharing(revision: string, aliases: string[]): Promise<ChatGPTSharing> {
+  return jsonMutation("/api/v1/chatgpt/sharing", { revision, aliases });
 }

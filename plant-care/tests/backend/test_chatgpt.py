@@ -33,6 +33,9 @@ def test_mcp_disabled_by_default(tmp_path: Path) -> None:
     application = create_app(Settings(environment="test", data_dir=tmp_path))
     with TestClient(application) as client:
         assert client.post("/mcp").status_code in {404, 405}
+        headers = {"x-plantcare-surface": "ingress", "x-remote-user-id": "a" * 32}
+        response = client.get("/api/v1/chatgpt/sharing", headers=headers)
+        assert response.json()["state"] == "disabled"
         assert client.get("/.well-known/oauth-protected-resource/mcp").status_code == 404
 
 
@@ -178,3 +181,118 @@ def test_independent_plant_authorization_and_revocation(tmp_path: Path) -> None:
         assert call(token).status_code == 401
         path.write_text("invalid")
         assert call(sign(sub="bob")).status_code == 401
+
+
+def test_dashboard_sharing_is_personal_and_enforced_on_existing_tokens(tmp_path: Path) -> None:
+    key = generate_private_key(public_exponent=65537, key_size=2048)
+    now = int(time.time())
+    path = tmp_path / "policy.json"
+    settings = Settings(environment="test", data_dir=tmp_path, mcp_policy_file=path)
+    grants = {}
+    policy = {
+        "issuer": ISSUER,
+        "resource": RESOURCE,
+        "client_id": "client",
+        "public_key": key.public_key()
+        .public_bytes(serialization.Encoding.PEM, serialization.PublicFormat.SubjectPublicKeyInfo)
+        .decode(),
+        "grants": grants,
+    }
+    path.write_text(json.dumps(policy))
+    token = jwt.encode(
+        {
+            "iss": ISSUER,
+            "aud": RESOURCE,
+            "sub": "subject-a",
+            "scope": "plantcare:read",
+            "client_id": "client",
+            "iat": now,
+            "exp": now + 300,
+        },
+        key,
+        algorithm="RS256",
+        headers={"typ": "at+jwt"},
+    )
+    url = "/api/v1/chatgpt/sharing"
+    owner = {"x-plantcare-surface": "ingress", "x-remote-user-id": "a" * 32}
+    other = {**owner, "x-remote-user-id": "b" * 32, "x-remote-user-name": "owner"}
+
+    def query(client: TestClient):
+        return client.post(
+            "/mcp",
+            headers={
+                "accept": "application/json, text/event-stream",
+                "authorization": "Bearer " + token,
+            },
+            json={
+                "jsonrpc": "2.0",
+                "method": "tools/call",
+                "id": 1,
+                "params": {"name": "plantcare_status", "arguments": {}},
+            },
+        )
+
+    with TestClient(create_app(settings), base_url=ORIGIN) as client:
+        with sqlite3.connect(tmp_path / "plantcare.db") as db:
+            first, second = db.execute("SELECT id FROM plants LIMIT 2").fetchall()
+        grants["subject-a"] = {
+            "issued_after": now - 10,
+            "expires": now + 500,
+            "plants": {"fern": first[0], "palm": second[0]},
+            "dashboard": {"ha_user_id": "a" * 32, "google_account": "test@example.org"},
+        }
+        path.write_text(json.dumps(policy))
+        assert client.get(url, headers={**owner, "x-plantcare-surface": "lan"}).status_code == 401
+        assert (
+            client.get(url, headers={"x-plantcare-surface": "ingress"}).json()["state"]
+            == "ingress_required"
+        )
+        lan = {**owner, "x-plantcare-surface": "lan"}
+        password = {"password": "synthetic-test-only"}
+        assert client.post("/api/v1/auth/password", headers=owner, json=password).status_code == 204
+        login = client.post("/api/v1/auth/login", headers=lan, json=password)
+        lan["x-csrf-token"] = login.json()["csrf_token"]
+        assert client.get(url, headers=lan).json()["state"] == "ingress_required"
+        hidden = client.get(url, headers=other)
+        assert hidden.json()["state"] == "setup" and "example.org" not in hidden.text
+        status = client.get(url, headers=owner)
+        assert "no-store" in status.headers["cache-control"]
+        assert status.json()["state"] == "ready" and status.json()["last_access"] is None
+        assert first[0] not in status.text and "subject-a" not in status.text
+        assert query(client).status_code == 401
+        save = {"revision": status.json()["revision"], "aliases": ["fern"]}
+        assert client.post(url, headers=lan, json=save).status_code == 403
+        assert client.post(url, headers=other, json=save).status_code == 409
+        assert client.post(url, headers=owner, json={**save, "aliases": ["x"]}).status_code == 409
+        result = client.post(url, headers=owner, json=save)
+        assert result.json()["state"] == "sharing" and result.json()["last_access"] is None
+        assert client.post(url, headers=owner, json=save).status_code == 409
+        rows = query(client).json()["result"]["structuredContent"]["plants"]
+        assert [p["plant"] for p in rows] == ["fern"]
+        assert client.get(url, headers=owner).json()["last_access"]
+        grants["conflict"] = grants["subject-a"]
+        path.write_text(json.dumps(policy))
+        assert client.get(url, headers=owner).json()["state"] == "setup"
+        assert query(client).status_code == 401
+        del grants["conflict"]
+        grants["subject-a"]["expires"] = now - 1
+        path.write_text(json.dumps(policy))
+        assert client.get(url, headers=owner).json()["state"] == "expired"
+        assert client.post(url, headers=owner, json=save).status_code == 409
+        assert query(client).status_code == 401
+        grants["subject-a"]["expires"] = now + 500
+        grants["subject-a"]["plants"]["fern"] = second[0]
+        path.write_text(json.dumps(policy))
+        assert query(client).status_code == 401
+        grants["subject-a"]["plants"]["fern"] = first[0]
+        path.write_text(json.dumps(policy))
+        revoke = {"revision": result.json()["revision"], "aliases": []}
+        assert client.post(url, headers=owner, json=revoke).json()["state"] == "ready"
+        assert query(client).status_code == 401
+        assert client.post(url, headers=owner, json=save).status_code == 409
+
+    with TestClient(create_app(settings), base_url=ORIGIN) as client:
+        assert query(client).status_code == 401
+        del grants["subject-a"]["dashboard"]
+        path.write_text(json.dumps(policy))
+        assert query(client).status_code == 401
