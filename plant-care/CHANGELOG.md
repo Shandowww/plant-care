@@ -1,5 +1,14 @@
 # Changelog
 
+## 0.15.0
+
+- Open **Settings → ChatGPT** in Home Assistant to see setup instructions,
+  the linked Google account, plant permission expiry and the last data request.
+- Choose which eligible plants to share and revoke read access immediately.
+  Newly linked dashboard users start with no plants selected.
+- Google sign-in starts in ChatGPT. A private connection and per-user mapping
+  must be configured separately. Existing operator-managed grants are unchanged.
+
 ## 0.14.1
 
 - Allow explicitly approved read-only ChatGPT plant permissions for up to a year.
