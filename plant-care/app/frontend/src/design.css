@@ -190,3 +190,37 @@ textarea:focus-visible { outline: 3px solid var(--accent); outline-offset: 3px; 
   .refresh-spinning { animation: none; }
   .plant-card:hover, .summary-card:hover { transform: none; }
 }
+
+.chat-sharing { min-width: 0; overflow-wrap: anywhere; }
+.chat-header, .chat-header h3, .chat-actions, .chat-body label {
+  display: flex; align-items: center; gap: 10px;
+}
+.chat-header, .chat-actions { flex-wrap: wrap; }
+.chat-header h3 { margin: 0; margin-inline-end: auto; }
+.chat-header svg, .chat-sharing summary { color: var(--accent); }
+.chat-header .icon-button { min-width: 44px; min-height: 44px; }
+.chat-state { font-size: 13px; font-weight: 600; color: var(--muted); background: var(--canvas); padding: 5px 11px; border-radius: 20px; }
+.chat-state[data-active="true"] { color: var(--accent); background: var(--forest-soft); }
+.chat-sharing summary { padding-block: 12px; font-size: 14px; font-weight: 600; cursor: pointer; }
+.chat-sharing ol { margin: 0; padding-inline-start: 20px; font-size: 14px; }
+.chat-sharing li + li { margin-top: 8px; }
+.chat-body { display: grid; grid-template-columns: repeat(auto-fit, minmax(min(100%, 280px), 1fr)); gap: 20px; margin-top: 12px; }
+.chat-body dl, .chat-body fieldset { padding: 0; margin: 0; min-width: 0; border: 0; }
+.chat-body dt, .chat-body small { color: var(--muted); font-size: 13px; }
+.chat-body dd { margin: 1px 0 10px; font-size: 15px; font-weight: 600; }
+.chat-body legend { padding: 0 0 6px; font-size: 15px; font-weight: 600; }
+.chat-body label { font-size: 14px; min-height: 48px; border-block-start: 1px solid var(--line); cursor: pointer; }
+.chat-body input { width: 20px; height: 20px; margin: 0; flex: none; accent-color: var(--green); }
+.chat-body small { margin-inline-start: auto; }
+.chat-actions { margin-top: 18px; }
+.chat-actions button { min-height: 44px; height: auto; padding: 10px 14px; justify-content: center; }
+.chat-actions p { flex-basis: 100%; margin: 0; }
+.chat-actions .chat-remove, .chat-sharing [role="alert"] { color: var(--rose); }
+.chat-sharing button:disabled { opacity: .58; cursor: default; }
+@media (max-width: 520px) {
+  .chat-actions button { flex: 1 1 auto; }
+}
+@media (max-width: 365px) {
+  .chat-state { order: 1; }
+  .chat-header h3 { flex: 1 1 60%; }
+}

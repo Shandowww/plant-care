@@ -2,6 +2,8 @@
 
 import asyncio
 import hashlib
+import json
+import secrets
 import time
 from calendar import monthrange
 from collections.abc import AsyncIterator
@@ -20,24 +22,32 @@ from mcp.server.fastmcp import FastMCP
 from mcp.server.transport_security import TransportSecuritySettings
 from mcp.types import ToolAnnotations
 from pydantic import AnyHttpUrl, BaseModel, ConfigDict, Field, StrictBool
-from sqlalchemy import select
+from sqlalchemy import func, select, text
 from sqlalchemy.exc import SQLAlchemyError
 from sqlalchemy.ext.asyncio import AsyncSession
 from starlette.applications import Starlette
 from starlette.types import Message, Receive, Scope, Send
 
 from .database import Database
-from .models import AuditEvent, Plant, PlantState, Reading
+from .models import AppSetting, AuditEvent, Plant, PlantState, Reading
+from .schemas import SharingPlant, SharingStatus, SharingUpdate
 
 READ = "plantcare:read"
 Alias = Annotated[str, Field(pattern=r"^[a-zA-Z0-9_-]{1,32}$")]
 Metric = Literal["moisture", "temperature", "battery", "illuminance"]
 
 
+class DashboardBinding(BaseModel):
+    model_config = ConfigDict(extra="forbid")
+    ha_user_id: str = Field(pattern=r"^[a-f0-9]{32}$")
+    google_account: str = Field(pattern=r"^[^@\s]+@[^@\s]+$", max_length=254)
+
+
 class Grant(BaseModel):
     model_config = ConfigDict(extra="forbid")
+    dashboard: DashboardBinding | None = None
     issued_after: int
-    expires: int
+    expires: int = Field(le=253402300799)
     annual: StrictBool = False
     plants: dict[Alias, str] = Field(min_length=1, max_length=100)
 
@@ -65,11 +75,24 @@ class Policy(BaseModel):
 
 
 def policy_at(path: Path) -> Policy:
-    return Policy.model_validate_json(path.read_bytes())
+    policy = Policy.model_validate_json(path.read_bytes())
+    bindings = [g.dashboard.ha_user_id for g in policy.grants.values() if g.dashboard]
+    if len(bindings) != len(set(bindings)):
+        raise ValueError("Each dashboard identity must map to a single grant")
+    return policy
+
+
+class SharingConflict(Exception):
+    pass
+
+
+def digest(value: object) -> str:
+    return hashlib.sha256(json.dumps(value, sort_keys=True).encode()).hexdigest()
 
 
 class PlantAccess:
-    def __init__(self, path: Path) -> None:
+    def __init__(self, path: Path, database: Database) -> None:
+        self.database = database
         self.path = path
         self.policy = policy_at(path)
         resource = self.policy.resource
@@ -95,7 +118,7 @@ class PlantAccess:
         self.key = key
         self.limits: dict[str, tuple[int, int]] = {}
 
-    async def grant(self, subject: str, issued: int) -> Grant | None:
+    async def current_policy(self) -> Policy | None:
         # An operator can revoke or narrow access by atomically replacing the file.
         try:
             current = await asyncio.to_thread(policy_at, self.path)
@@ -103,12 +126,138 @@ class PlantAccess:
             return None
         if current.model_dump(exclude={"grants"}) != self.policy.model_dump(exclude={"grants"}):
             return None
-        grant = current.grants.get(subject)
+        return current
+
+    def setting_key(self, subject: str) -> str:
+        return "mcp.sharing." + digest([self.policy.issuer, subject])
+
+    def fingerprint(self, subject: str, grant: Grant) -> str:
+        return digest(
+            [
+                self.setting_key(subject),
+                self.policy.client_id,
+                str(self.policy.resource),
+                grant.model_dump(),
+            ]
+        )
+
+    def selected(self, subject: str, grant: Grant, saved: AppSetting | None) -> dict[str, str]:
+        # Existing operator-only grants retain their original semantics. Removing a
+        # binding must never restore access after someone narrowed or revoked it.
+        if saved is None:
+            return {} if grant.dashboard else grant.plants
+        value = saved.typed_value
+        if (
+            not grant.dashboard
+            or not isinstance(value, dict)
+            or value.get("grant") != self.fingerprint(subject, grant)
+        ):
+            return {}
+        allowed = value.get("aliases")
+        if not isinstance(allowed, list):
+            return {}
+        return {alias: plant for alias, plant in grant.plants.items() if alias in allowed}
+
+    async def grant(self, subject: str, issued: int) -> Grant | None:
+        current = await self.current_policy()
+        grant = current.grants.get(subject) if current else None
         if not grant or not grant.issued_after <= issued <= time.time() < grant.expires:
             return None
         if not grant.valid_duration():
             return None
-        return grant
+        try:
+            async with self.database.session_factory() as session:
+                saved = await session.get(AppSetting, self.setting_key(subject))
+                plants = self.selected(subject, grant, saved)
+        except SQLAlchemyError:
+            return None
+        return grant.model_copy(update={"plants": plants}) if plants else None
+
+    async def sharing(
+        self, user_id: str, session: AsyncSession, update: SharingUpdate | None = None
+    ) -> SharingStatus:
+        if update:
+            # Serialize the revision check and write across sessions, even on first save.
+            await session.execute(text("BEGIN IMMEDIATE"))
+        current = await self.current_policy()
+        matches = (
+            [
+                (sub, g)
+                for sub, g in current.grants.items()
+                if g.dashboard and g.dashboard.ha_user_id == user_id
+            ]
+            if current
+            else []
+        )
+        if len(matches) != 1:
+            return SharingStatus(state="setup")
+        subject, grant = matches[0]
+        if not grant.dashboard:
+            return SharingStatus(state="setup")
+        now = time.time()
+        if not grant.valid_duration() or now < grant.issued_after:
+            return SharingStatus(state="setup")
+        expires = datetime.fromtimestamp(grant.expires, UTC)
+        if now >= grant.expires:
+            return SharingStatus(
+                state="expired", expires=expires, account=grant.dashboard.google_account
+            )
+        actor = hashlib.sha256(subject.encode()).hexdigest()
+        key = self.setting_key(subject)
+        saved = await session.get(AppSetting, key)
+        names = dict(
+            (
+                await session.execute(
+                    select(Plant.id, Plant.display_name).where(
+                        Plant.active.is_(True), Plant.id.in_(grant.plants.values())
+                    )
+                )
+            )
+            .tuples()
+            .all()
+        )
+        available = {a: names[i] for a, i in grant.plants.items() if i in names}
+        fingerprint = self.fingerprint(subject, grant)
+        revision = digest([fingerprint, available, saved.typed_value if saved else None])
+        if update:
+            if (
+                update.revision != revision
+                or not set(update.aliases) <= available.keys()
+                or len(set(update.aliases)) != len(update.aliases)
+            ):
+                raise SharingConflict
+            if saved is None:
+                saved = AppSetting(key=key)
+                session.add(saved)
+            saved.typed_value = {
+                "grant": fingerprint,
+                "aliases": update.aliases,
+                "nonce": secrets.token_hex(16),
+            }
+            event = "mcp_share" if update.aliases else "mcp_revoke"
+            session.add(AuditEvent(actor=actor, event_type=event, object_type="mcp"))
+            await session.commit()
+            revision = digest([fingerprint, available, saved.typed_value])
+        selected = self.selected(subject, grant, saved)
+        last = await session.scalar(
+            select(func.max(AuditEvent.occurred_at)).where(
+                AuditEvent.actor == actor,
+                AuditEvent.object_type == "mcp",
+                AuditEvent.event_type.in_(("mcp_status", "mcp_readings")),
+                AuditEvent.occurred_at >= datetime.fromtimestamp(grant.issued_after, UTC),
+            )
+        )
+        return SharingStatus(
+            state="sharing" if selected else "ready",
+            account=grant.dashboard.google_account,
+            expires=expires,
+            last_access=last.replace(tzinfo=UTC) if last else None,
+            revision=revision,
+            plants=[
+                SharingPlant(alias=a, name=name, shared=a in selected)
+                for a, name in available.items()
+            ],
+        )
 
     async def verify_token(self, token: str) -> AccessToken | None:
         if len(token) > 8192:
@@ -174,7 +323,7 @@ def timestamp(value: datetime | None) -> str | None:
 
 class PlantMcp:
     def __init__(self, path: Path, database: Database) -> None:
-        access = PlantAccess(path)
+        self.access = access = PlantAccess(path, database)
         resource = access.policy.resource
         server: FastMCP[Any] = FastMCP(
             "PlantCare",

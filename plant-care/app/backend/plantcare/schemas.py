@@ -323,3 +323,24 @@ class ActionHistoryItem(BaseModel):
 
 class ActionHistoryResponse(BaseModel):
     events: list[ActionHistoryItem]
+
+
+class SharingPlant(BaseModel):
+    alias: str
+    name: str
+    shared: bool
+
+
+class SharingStatus(BaseModel):
+    state: Literal["ingress_required", "disabled", "setup", "expired", "ready", "sharing"]
+    account: str | None = None
+    expires: datetime | None = None
+    last_access: datetime | None = None
+    revision: str | None = None
+    plants: list[SharingPlant] = Field(default_factory=list)
+
+
+class SharingUpdate(BaseModel):
+    model_config = ConfigDict(extra="forbid")
+    revision: str = Field(pattern="^[0-9a-f]{64}$")
+    aliases: list[str] = Field(max_length=100)

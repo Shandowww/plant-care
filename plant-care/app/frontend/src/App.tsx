@@ -1,4 +1,5 @@
 import gardenerUrl from "./gardener.svg";
+import { ChatGPTSettings } from "./ChatGPTSettings";
 import { NotificationSettings } from "./NotificationSettings";
 import { plantStatusLabel } from "./plant-status";
 import {
@@ -1483,6 +1484,7 @@ function SettingsView({
             </div>
           </div>
         </section>
+        <ChatGPTSettings refreshKey={health} />
         <section className="settings-card settings-card--wide">
           <h3>Home Assistant notifications</h3>
           <div className="integration-status">
