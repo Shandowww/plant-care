@@ -29,7 +29,9 @@ jobs:
         run: |
           python -m venv /tmp/plantcare-audit
           /tmp/plantcare-audit/bin/pip install ./plant-care pip-audit==2.10.1
-          /tmp/plantcare-audit/bin/pip-audit
+          # CVE-2026-137940: Pillow 13.0.0 is the newest release and has no fix. It only affects
+          # ImageMath divide/modulo, which PlantCare never calls. Remove once a fixed Pillow ships.
+          /tmp/plantcare-audit/bin/pip-audit --ignore-vuln CVE-2026-137940
 
   frontend:
     runs-on: ubuntu-latest
