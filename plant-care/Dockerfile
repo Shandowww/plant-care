@@ -7,7 +7,7 @@ RUN npm ci
 COPY app/frontend/ ./
 RUN npm run build
 
-FROM python:3.14-slim-trixie AS backend-build
+FROM python:3.15-slim-trixie AS backend-build
 RUN python -m venv /opt/venv
 ENV PATH="/opt/venv/bin:$PATH"
 WORKDIR /build
@@ -16,7 +16,7 @@ COPY app/backend/ ./app/backend/
 RUN pip install --no-cache-dir --upgrade pip==26.2.1 && \
     pip install --no-cache-dir .
 
-FROM python:3.14-slim-trixie
+FROM python:3.15-slim-trixie
 ARG BUILD_ARCH
 ARG BUILD_VERSION=0.15.0
 
